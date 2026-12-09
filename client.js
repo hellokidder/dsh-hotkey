@@ -15,6 +15,7 @@ window.__ModuleLoader__.load({
       'command.jump': 'Go to conversation 1-9',
       'command.panel': 'Jump to a conversation',
       'command.focus': 'Focus message input',
+      'command.scroll': 'Scroll the focused panel',
       'hints.footer': 'Type hint letters to filter and click · Esc to close',
       'panel.title': 'Jump to conversation',
       'panel.placeholder': 'Type a number or a title…',
@@ -22,6 +23,16 @@ window.__ModuleLoader__.load({
       'panel.current': 'Current',
       'panel.footer': '↑↓ choose · Enter open · Esc close',
       'switcher.more': 'all {count} conversations',
+      'time.now': 'now',
+      'time.minutes': '{n}min',
+      'time.hours': '{n}h',
+      'time.days': '{n}d',
+      'time.months': '{n}mo',
+      'time.years': '{n}y',
+      'status.running': 'Running',
+      'status.approval': 'Approval',
+      'status.planReview': 'Plan review',
+      'status.answer': 'Answer',
     }
     const zh = {
       'command.next': '下一个对话',
@@ -29,6 +40,7 @@ window.__ModuleLoader__.load({
       'command.jump': '跳转到对话 1-9',
       'command.panel': '跳转到会话',
       'command.focus': '聚焦输入框',
+      'command.scroll': '滚动当前聚焦面板',
       'hints.footer': '输入字母筛选并点击 · Esc 关闭',
       'panel.title': '跳转会话',
       'panel.placeholder': '输入序号或标题…',
@@ -36,6 +48,16 @@ window.__ModuleLoader__.load({
       'panel.current': '当前',
       'panel.footer': '↑↓ 选择 · Enter 打开 · Esc 关闭',
       'switcher.more': '全部 {count} 个对话',
+      'time.now': '刚刚',
+      'time.minutes': '{n}分钟',
+      'time.hours': '{n}小时',
+      'time.days': '{n}天',
+      'time.months': '{n}个月',
+      'time.years': '{n}年',
+      'status.running': '运行中',
+      'status.approval': '待审批',
+      'status.planReview': '计划待审',
+      'status.answer': '待回答',
     }
 
     const CSS = `
@@ -174,7 +196,8 @@ window.__ModuleLoader__.load({
 }
 @media (prefers-reduced-motion: reduce) {
   .dsh-hotkey-switcher__dialog,
-  .dsh-hotkey-switcher-hint { animation: none; }
+  .dsh-hotkey-switcher-hint,
+  .dsh-hotkey-switcher__status--running .dsh-hotkey-switcher__status-dot { animation: none; }
 }
 .dsh-hotkey-switcher__search {
   flex: none;
@@ -264,6 +287,47 @@ window.__ModuleLoader__.load({
   font-size: 12px;
   line-height: 18px;
 }
+/* Recency column: the panel sorts by this distance, so it stays visible while
+   the row is hovered or active instead of hiding behind a tooltip. */
+.dsh-hotkey-switcher__time {
+  flex: none;
+  color: var(--dsw-alias-label-caption);
+  font-size: 11px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* Status chip. Pending interactions outrank the running pulse, matching the
+   sidebar's precedence; semantic tokens only, so themes repaint both tones. */
+.dsh-hotkey-switcher__status {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+.dsh-hotkey-switcher__status-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.dsh-hotkey-switcher__status--running {
+  color: var(--dsw-alias-state-business-primary);
+}
+.dsh-hotkey-switcher__status--running .dsh-hotkey-switcher__status-dot {
+  animation: dsh-hotkey-status-pulse 1.4s var(--ds-ease-in-out) infinite;
+}
+.dsh-hotkey-switcher__status--warning {
+  color: var(--dsw-alias-state-warn-primary);
+}
+@keyframes dsh-hotkey-status-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
+}
 .dsh-hotkey-switcher__empty {
   padding: 8px;
   color: var(--dsw-alias-label-tertiary);
@@ -339,6 +403,48 @@ window.__ModuleLoader__.load({
         .sort((left, right) => (left.rank !== right.rank ? right.rank - left.rank : left.id < right.id ? -1 : 1))
         .map((entry) => entry.id)
     }
+
+    /**
+     * Compact relative distance for switcher rows. Same buckets as the
+     * sidebar's own time column (now / minutes / hours / days / months /
+     * years), so the switcher and the row it points at never disagree.
+     */
+    function relativeTimeLabel(updatedAt, now, t) {
+      const delta = Math.max(0, now - updatedAt)
+      if (delta < 60_000) return t('time.now')
+      if (delta < 3_600_000) return t('time.minutes', { n: Math.floor(delta / 60_000) })
+      if (delta < 86_400_000) return t('time.hours', { n: Math.floor(delta / 3_600_000) })
+      if (delta < 30 * 86_400_000) return t('time.days', { n: Math.floor(delta / 86_400_000) })
+      if (delta < 365 * 86_400_000) return t('time.months', { n: Math.floor(delta / (30 * 86_400_000)) })
+      return t('time.years', { n: Math.floor(delta / (365 * 86_400_000)) })
+    }
+
+    /**
+     * Status chip for one switcher row, in the sidebar's precedence order: a
+     * pending interaction (approval, plan review, question) outranks live
+     * running, so a blocked Session reads as blocked instead of busy. The
+     * summary's own `running` is the fallback while the status source has no
+     * baseline for that id yet.
+     * @param status - `uiSession.sessionStatus` entry for the Session, if any.
+     * @param fallbackRunning - Host list running bit captured with the row.
+     * @param t - Switcher translator.
+     * @returns the chip to render, or `undefined` for Idle.
+     */
+    function switcherStatus(status, fallbackRunning, t) {
+      switch (status === undefined ? undefined : status.pendingInteraction?.kind) {
+        case 'approval': return { tone: 'warning', label: t('status.approval') }
+        case 'plan-review': return { tone: 'warning', label: t('status.planReview') }
+        case 'question': return { tone: 'warning', label: t('status.answer') }
+        default: break
+      }
+      const running = status === undefined ? fallbackRunning : status.running ?? fallbackRunning
+      return running === true ? { tone: 'running', label: t('status.running') } : undefined
+    }
+
+    /** Stable empty status map, so an absent `uiSession` still renders a list. */
+    const EMPTY_SESSION_STATUS = new Map()
+    const readEmptySessionStatus = () => EMPTY_SESSION_STATUS
+    const subscribeNothing = () => () => {}
 
     /**
      * Reproduce the sidebar's default browsing order: Workspace groups in Host
@@ -638,8 +744,188 @@ window.__ModuleLoader__.load({
       return candidates.slice(0, HINT_LIMIT)
     }
 
+    // ---- Focused scroll surface (J / K) -----------------------------------
+    // The right sidebar's docking kit focuses the pane section itself, not the
+    // file body's scrollport, so the browser has no focused scroller to move
+    // with the arrow keys. These helpers resolve the focused page's real
+    // scrollport once per pane; the keyboard effect in `apply` scrolls it.
+
+    const SCROLL_STEP_LINES = 3
+    const SCROLL_MIN_STEP = 24
+    const SCROLL_SCAN_LIMIT = 2000
+    const SCROLLABLE_OVERFLOW = new Set(['auto', 'scroll', 'overlay'])
+    const PAGE_SELECTOR = '[data-dockkit-pane], [data-dockkit-float]'
+    const CONVERSATION_SELECTOR = '[data-conversation-scroll]'
+    const PANE_CONTROL_SELECTOR = 'button, a[href], input, textarea, select, summary, [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"], [role="tab"], [role="menuitem"], [role="option"], [role="slider"], [role="radio"], [role="switch"], [role="separator"]'
+    // Text input, IME composition and terminals own their keys; menus and
+    // dialogs navigate with the arrows and keep them.
+    const LOCAL_INPUT_SELECTOR = 'input, textarea, select, [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"], .xterm, [role="menu"], [role="listbox"], [role="dialog"], [role="alertdialog"], dialog[open]'
+    // The scrollers DSH marks on its own pages. Checking these first keeps a
+    // long highlighted file from costing a tree walk on every keypress.
+    const PREFERRED_SCROLLPORTS = [
+      '[data-textpreview-body]',
+      '[data-code-preview] [data-code-block-content]',
+      '[data-files-body]',
+      '.xterm-viewport',
+    ]
+    const scrollportCache = new WeakMap()
+
+    /** Whether an element (or one of its ancestors) owns keys, arrows or text. */
+    function ownsLocalInput(element) {
+      if (!(element instanceof Element)) return true
+      return element.closest(LOCAL_INPUT_SELECTOR) !== null
+    }
+
+    /** Whether an element really scrolls vertically right now. */
+    function isScrollport(element) {
+      if (!(element instanceof Element) || !element.isConnected) return false
+      if (element.hidden === true) return false
+      if (element.closest('[hidden], [aria-hidden="true"]') !== null) return false
+      if (element.scrollHeight - element.clientHeight <= 1) return false
+      const view = element.ownerDocument.defaultView
+      if (view === null) return false
+      const style = view.getComputedStyle(element)
+      if (!SCROLLABLE_OVERFLOW.has(style.overflowY)) return false
+      return style.display !== 'none' && style.visibility !== 'hidden'
+    }
+
+    /** Find the first vertical scrollport inside a pane, preferred hooks first. */
+    function firstScrollport(root) {
+      for (const selector of PREFERRED_SCROLLPORTS) {
+        for (const candidate of root.querySelectorAll(selector)) {
+          if (isScrollport(candidate)) return candidate
+        }
+      }
+      const queue = [...root.children]
+      for (let at = 0; at < queue.length && at < SCROLL_SCAN_LIMIT; at++) {
+        const node = queue[at]
+        if (isScrollport(node)) return node
+        for (const child of node.children) queue.push(child)
+      }
+      return undefined
+    }
+
+    /** Resolve and cache the scrollport a docked or floating pane reads through. */
+    function scrollportOf(root) {
+      const cached = scrollportCache.get(root)
+      // A pane can switch from text to code in place: the body stays mounted
+      // but hands scrolling to an inner renderer, so revalidate the cache.
+      if (cached !== undefined && root.contains(cached) && isScrollport(cached)) return cached
+      const resolved = isScrollport(root) ? root : firstScrollport(root)
+      if (resolved === undefined) scrollportCache.delete(root)
+      else scrollportCache.set(root, resolved)
+      return resolved
+    }
+
+    /** Whether a docked or floating page is on screen right now. */
+    function isUsablePane(pane) {
+      if (!(pane instanceof Element) || !pane.isConnected) return false
+      if (pane.getClientRects().length === 0) return false
+      return pane.closest('[hidden], [aria-hidden="true"]') === null
+    }
+
+    /** Panes whose page is on screen right now. */
+    function visiblePanes() {
+      if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return []
+      return [...document.querySelectorAll(PAGE_SELECTOR)].filter(isUsablePane)
+    }
+
+    /** The on-screen pane the docking kit marks as active. */
+    function activePane() {
+      if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return undefined
+      for (const pane of document.querySelectorAll('[data-dockkit-pane-active], [data-dockkit-float-active]')) {
+        if (pane.matches(PAGE_SELECTOR) && isUsablePane(pane)) return pane
+      }
+      return undefined
+    }
+
+    /** The visible transcript scroller, when the conversation overflows. */
+    function conversationScrollport() {
+      if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return undefined
+      for (const scroller of document.querySelectorAll(CONVERSATION_SELECTOR)) {
+        if (isScrollport(scroller)) return scroller
+      }
+      return undefined
+    }
+
+    /** Whether a surface is a pane currently on screen. */
+    function isUsableSurface(surface) {
+      if (surface.matches(CONVERSATION_SELECTOR)) return isScrollport(surface)
+      return isUsablePane(surface)
+    }
+
+    /** The scrollport behind a pane or the conversation scroller itself. */
+    function surfaceScrollport(surface) {
+      if (surface.matches(CONVERSATION_SELECTOR)) return surface
+      return scrollportOf(surface)
+    }
+
+    /**
+     * Resolve the surface J/K should scroll: the surface that owns focus, the
+     * one the pointer or focus last entered, the pane the docking kit marks
+     * active, any pane still on screen, and finally the conversation. Focus
+     * alone is not enough: the kit focuses a pane section only for some
+     * openings, and clicking text leaves focus on body.
+     */
+    function scrollTarget(focused, lastSurface) {
+      if (ownsLocalInput(focused)) return undefined
+      const candidates = []
+      const focusedPane = focused instanceof Element ? focused.closest(PAGE_SELECTOR) : null
+      const focusedConversation = focused instanceof Element ? focused.closest(CONVERSATION_SELECTOR) : null
+      if (focusedPane !== null) candidates.push(focusedPane)
+      else if (focusedConversation !== null) candidates.push(focusedConversation)
+      if (lastSurface !== undefined) candidates.push(lastSurface)
+      const active = activePane()
+      if (active !== undefined) candidates.push(active)
+      for (const pane of visiblePanes()) candidates.push(pane)
+      const conversation = conversationScrollport()
+      if (conversation !== undefined) candidates.push(conversation)
+      const seen = new Set()
+      for (const surface of candidates) {
+        if (seen.has(surface) || !isUsableSurface(surface)) continue
+        seen.add(surface)
+        const port = surfaceScrollport(surface)
+        if (port !== undefined) return port
+      }
+      return undefined
+    }
+
+    /** Whether a visible modal dialog owns the screen. */
+    function modalOpen() {
+      if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return false
+      for (const modal of document.querySelectorAll('[role="dialog"][aria-modal="true"], dialog[open]')) {
+        if (typeof modal.checkVisibility !== 'function') return true
+        try {
+          if (modal.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return true
+        } catch (_ignored) {}
+      }
+      return false
+    }
+
+    /** Whether a focused control already uses the arrow keys for its own movement. */
+    function controlOwnsArrows(element) {
+      if (!(element instanceof Element)) return false
+      return element.closest('button, a[href], input, textarea, select, summary, [role="tab"], [role="option"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="slider"], [role="radio"], [role="switch"], [role="separator"], [contenteditable]') !== null
+    }
+
+    /** Three text lines of movement, measured from the scrollport's own type. */
+    function scrollStep(port) {
+      const view = port.ownerDocument.defaultView
+      let line = 20
+      if (view !== null) {
+        const style = view.getComputedStyle(port)
+        const measured = Number.parseFloat(style.lineHeight)
+        if (Number.isFinite(measured) && measured > 0) line = measured
+        else {
+          const size = Number.parseFloat(style.fontSize)
+          if (Number.isFinite(size) && size > 0) line = size * 1.6
+        }
+      }
+      return Math.max(SCROLL_MIN_STEP, Math.round(line * SCROLL_STEP_LINES))
+    }
+
     return {
-      inject: ['slots', 'locale', 'shortcuts', 'sessions', 'workspaces', 'uiWorkspace'],
+      inject: ['slots', 'locale', 'shortcuts', 'sessions', 'workspaces', 'uiSession', 'uiWorkspace'],
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(NS, { en, zh }), 'dsh-hotkey: dictionaries')
         const t = ctx.locale.bind(NS)
@@ -993,19 +1279,22 @@ window.__ModuleLoader__.load({
         }
 
         // ---- Conversation switcher (Control+J) -------------------------------
-        // Rendered rows keep their badge numbers; rows the sidebar folded away
-        // (or never rendered) are appended after them, so panel number 1..k is
-        // always identical to the badge on screen.
+        // Rows are listed by recency — the same `updatedAt` the sidebar prints
+        // after each title (the last user prompt, or creation for a Session that
+        // has none yet). Grouping, pinning and folding belong to the sidebar, so
+        // they do not reorder this list. The panel numbers its own rows 1..n in
+        // display order, so the column always reads top to bottom; the sidebar's
+        // badge numbers stay a separate, sidebar-order index (see SwitcherBadge).
 
         const buildPanelItems = () => {
           const list = ctx.sessions.list.getSnapshot()
           const workspaceState = ctx.workspaces.list.getSnapshot()
-          const rendered = deriveVisibleOrder(list, workspaceState).ordered
+          const visible = deriveVisibleOrder(list, workspaceState)
           const fallback = deriveOrder(list, workspaceState)
           const byId = list.byId === undefined ? {} : list.byId
           const seen = new Set()
-          const items = []
-          for (const id of [...rendered, ...fallback.ordered]) {
+          const rows = []
+          for (const id of [...visible.ordered, ...fallback.ordered]) {
             if (seen.has(id)) continue
             seen.add(id)
             const session = byId[id]
@@ -1013,9 +1302,25 @@ window.__ModuleLoader__.load({
             const title = typeof session.displayTitle === 'string' && session.displayTitle !== ''
               ? session.displayTitle
               : String(id)
-            items.push({ id, number: items.length + 1, title, current: id === fallback.currentId })
+            rows.push({
+              id,
+              title,
+              updatedAt: typeof session.updatedAt === 'number' ? session.updatedAt : 0,
+              // Fallback running bit from the list summary; the panel prefers
+              // the live `uiSession.sessionStatus` entry while it is open.
+              running: session.running === true,
+              current: id === fallback.currentId,
+            })
           }
-          return items
+          rows.sort((left, right) => (
+            left.updatedAt !== right.updatedAt
+              ? right.updatedAt - left.updatedAt
+              : left.id < right.id ? -1 : 1
+          ))
+          // Position numbers are assigned after sorting: row 1 is always the
+          // most recently updated conversation, so typing "1" and pressing
+          // Enter opens exactly the row the panel shows first.
+          return rows.map((row, at) => ({ ...row, number: at + 1 }))
         }
 
         const openPanel = () => {
@@ -1070,6 +1375,13 @@ window.__ModuleLoader__.load({
 
         function SwitcherPanel() {
           const snapshot = React.useSyncExternalStore(panelStore.subscribe, panelStore.getSnapshot)
+          // Statuses stay live while the list stays frozen: opening a panel does
+          // not stop a Session from finishing or asking for approval under it.
+          const statusSource = ctx.uiSession?.sessionStatus
+          const statuses = React.useSyncExternalStore(
+            statusSource === undefined ? subscribeNothing : statusSource.subscribe,
+            statusSource === undefined ? readEmptySessionStatus : statusSource.getSnapshot,
+          )
           const inputRef = React.useRef(null)
           const activeRef = React.useRef(null)
           React.useEffect(() => {
@@ -1136,29 +1448,42 @@ window.__ModuleLoader__.load({
                 }),
               ),
               h('div', { className: 'dsh-hotkey-switcher__list', role: 'listbox' },
-                items.map((item, position) => h('div', {
-                  key: item.id,
-                  ref: position === active ? activeRef : undefined,
-                  role: 'option',
-                  'aria-selected': position === active,
-                  className: position === active
-                    ? 'dsh-hotkey-switcher__row dsh-hotkey-switcher__row--active'
-                    : 'dsh-hotkey-switcher__row',
-                  onMouseDown: (event) => {
-                    event.preventDefault()
-                    closePanel(false)
-                    activate(item.id)
+                items.map((item, position) => {
+                  const status = switcherStatus(statuses.get(item.id), item.running, t)
+                  return h('div', {
+                    key: item.id,
+                    ref: position === active ? activeRef : undefined,
+                    role: 'option',
+                    'aria-selected': position === active,
+                    className: position === active
+                      ? 'dsh-hotkey-switcher__row dsh-hotkey-switcher__row--active'
+                      : 'dsh-hotkey-switcher__row',
+                    onMouseDown: (event) => {
+                      event.preventDefault()
+                      closePanel(false)
+                      activate(item.id)
+                    },
+                    // Selection is keyboard-owned on purpose: a panel that opens
+                    // under a resting pointer must not let the row beneath the
+                    // cursor steal the initial highlight. Clicking still opens the
+                    // row under the pointer, so the mouse loses no capability.
                   },
-                  onMouseEnter: () => {
-                    if (position !== active) panelStore.publish({ active: position })
-                  },
-                },
-                  h('span', { className: 'dsh-hotkey-switcher__number' }, String(item.number)),
-                  h('span', { className: 'dsh-hotkey-switcher__title' }, item.title),
-                  item.current === true
-                    ? h('span', { className: 'dsh-hotkey-switcher__current' }, t('panel.current'))
-                    : null,
-                )),
+                    h('span', { className: 'dsh-hotkey-switcher__number' }, String(item.number)),
+                    h('span', { className: 'dsh-hotkey-switcher__title' }, item.title),
+                    status === undefined
+                      ? null
+                      : h('span', {
+                        className: `dsh-hotkey-switcher__status dsh-hotkey-switcher__status--${status.tone}`,
+                      },
+                        h('span', { className: 'dsh-hotkey-switcher__status-dot', 'aria-hidden': 'true' }),
+                        status.label,
+                      ),
+                    h('span', { className: 'dsh-hotkey-switcher__time' }, relativeTimeLabel(item.updatedAt, Date.now(), t)),
+                    item.current === true
+                      ? h('span', { className: 'dsh-hotkey-switcher__current' }, t('panel.current'))
+                      : null,
+                  )
+                }),
                 items.length === 0
                   ? h('div', { className: 'dsh-hotkey-switcher__empty' }, t('panel.empty'))
                   : null,
@@ -1222,6 +1547,13 @@ window.__ModuleLoader__.load({
               bindings: [{ code: 'Enter', modifiers: ['alt'] }],
               group: 'application',
             }),
+            ctx.shortcuts.registerFixed({
+              id: 'dsh-hotkey.scroll',
+              label: () => t('command.scroll'),
+              keys: ['J', 'K'],
+              bindings: [{ code: 'KeyJ', modifiers: [] }, { code: 'KeyK', modifiers: [] }],
+              group: 'application',
+            }),
           ]
           return () => {
             for (const dispose of disposers) dispose()
@@ -1234,7 +1566,19 @@ window.__ModuleLoader__.load({
         // Shortcuts reference; Command+N stays with New Session.
         ctx.effect(() => {
           const onKeyDown = (event) => {
-            if (event.defaultPrevented || event.repeat) return
+            if (event.defaultPrevented) return
+            // Holding an arrow inside the switcher is one continuous walk, so
+            // navigation runs before the global key-repeat guard: the browser
+            // marks every auto-repeat with `repeat: true`, and swallowing those
+            // made the list move exactly one row per physical press.
+            if (panelOpen && (event.code === 'ArrowDown' || event.code === 'ArrowUp')) {
+              if (event.isComposing === true) return
+              event.preventDefault()
+              event.stopPropagation()
+              movePanelActive(event.code === 'ArrowDown' ? 1 : -1)
+              return
+            }
+            if (event.repeat) return
             if (panelOpen) {
               // The input owns text and IME composition; the panel owns
               // navigation, commit, and close.
@@ -1257,12 +1601,6 @@ window.__ModuleLoader__.load({
                 event.stopPropagation()
                 closePanel()
                 step(event.shiftKey === true ? -1 : 1)
-                return
-              }
-              if (event.code === 'ArrowDown' || event.code === 'ArrowUp') {
-                event.preventDefault()
-                event.stopPropagation()
-                movePanelActive(event.code === 'ArrowDown' ? 1 : -1)
                 return
               }
               if (event.code === 'Tab') {
@@ -1313,6 +1651,75 @@ window.__ModuleLoader__.load({
             window.removeEventListener('blur', onBlur)
           }
         }, 'dsh-hotkey: keyboard')
+
+        // J / K scroll the surface being read: the file preview's scrollport
+        // (plain text, highlighted code, or the files tree) or the
+        // conversation. The arrow keys do the same only while no focused
+        // control owns them, so a file-tree row, menu or dialog keeps its own
+        // arrow behavior.
+        ctx.effect(() => {
+          let lastSurface
+
+          // The kit focuses a pane section only for some openings, and clicking
+          // the file body can leave focus on body or the composer. Focus it here
+          // as well, but never steal focus from a real control inside the page.
+          const rememberSurface = (event) => {
+            const target = event.target
+            if (!(target instanceof Element)) return
+            const pane = target.closest(PAGE_SELECTOR)
+            const conversation = pane === null ? target.closest(CONVERSATION_SELECTOR) : null
+            const surface = pane ?? conversation
+            if (surface === null) return
+            lastSurface = surface
+            if (pane === null || event.type !== 'pointerdown' || target.closest(PANE_CONTROL_SELECTOR) !== null) return
+            try {
+              pane.focus({ preventScroll: true })
+            } catch (_ignored) {}
+          }
+
+          const onKeyDown = (event) => {
+            if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
+            if (event.isComposing === true) return
+            if (panelOpen || hintStore.getSnapshot().active) return
+            const down = event.code === 'KeyJ' || event.code === 'ArrowDown'
+            const up = event.code === 'KeyK' || event.code === 'ArrowUp'
+            if (!down && !up) return
+            const active = document.activeElement
+            if (ownsLocalInput(active)) return
+            // Arrows stay with a focused control (a file-tree row, a resize
+            // handle, a menu item) because those widgets navigate with them.
+            if ((event.code === 'ArrowDown' || event.code === 'ArrowUp') && controlOwnsArrows(active)) return
+            if (modalOpen()) return
+            const port = scrollTarget(active, lastSurface)
+            if (port === undefined) return
+            event.preventDefault()
+            event.stopPropagation()
+            if (port.matches(CONVERSATION_SELECTOR)) {
+              // The transcript stops following streamed output when a wheel
+              // intent reaches it; J/K is a reader scroll, so signal it before
+              // moving the scroller instead of fighting the follow timer.
+              try {
+                port.dispatchEvent(new WheelEvent('wheel', {
+                  deltaY: down ? 1 : -1,
+                  deltaMode: 0,
+                  bubbles: true,
+                  cancelable: true,
+                }))
+              } catch (_ignored) {}
+            }
+            const step = scrollStep(port)
+            port.scrollTop += down ? step : -step
+          }
+
+          document.addEventListener('pointerdown', rememberSurface, true)
+          document.addEventListener('focusin', rememberSurface, true)
+          window.addEventListener('keydown', onKeyDown, true)
+          return () => {
+            document.removeEventListener('pointerdown', rememberSurface, true)
+            document.removeEventListener('focusin', rememberSurface, true)
+            window.removeEventListener('keydown', onKeyDown, true)
+          }
+        }, 'dsh-hotkey: focused scrolling')
 
         ctx.slots.inject('shell.overlay', () => ctx.slots.register({
           name: 'shell.overlay',

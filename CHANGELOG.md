@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.0.4
+
+- Sort the `Control+J` switcher by recency: rows now follow each Session's `updatedAt` (the time the sidebar prints after the title — the last user prompt, or creation), newest first, instead of the sidebar's Workspace grouping and pinning.
+- Show that time on every switcher row (`now` / `5min` / `3d`, same buckets as the sidebar) so the ordering is visible.
+- Number the switcher rows 1..n in display order, so the column always reads top to bottom: row 1 is the most recently updated conversation, and typing `1` + Enter opens exactly that row. The sidebar badges remain the sidebar's own visual-order index for `Control+1…9`; the two lists no longer share numbers.
+- Open the switcher on row 1 and let the keyboard own the selection: hovering no longer moves the highlight (a panel appearing under a resting pointer used to pick whatever row sat beneath the cursor), while a click still opens the row under the pointer.
+- Honour key repeat for `↑` / `↓` in the switcher: auto-repeat events were dropped by the global repeat guard, so holding an arrow moved exactly one row.
+- Show Session status in the switcher: a pulsing **Running** dot, and the warning states **Approval** / **Plan review** / **Answer** when a Session waits on you. Statuses come from `ctx.uiSession.sessionStatus` (the sidebar's own source) with the pending interaction ranked above running, and they stay live while the frozen list keeps its order.
+- Scroll the file preview or the conversation with `J` / `K` (about three lines per press, repeatable): the docking kit focuses the pane section rather than the file body, so the plugin resolves the page's real scrollport and scrolls it.
+- Cover plain text, highlighted code, the files tree, terminals and the transcript; a page that swaps to an inner code scroller in place is re-resolved on the next press.
+- Resolve the page without relying on DOM focus alone: focused pane, then the last pane the pointer or focus entered, then the pane the docking kit marks active, then the only page on screen. The Desktop app often leaves focus on `body` (or the composer) while a file preview is open, which made focus-only detection look dead.
+- A plain pointer press on the file body focuses the pane itself (without stealing focus from a page control), so `J` / `K` work right after the click even when the kit did not focus the pane.
+- Scroll the conversation too: a click in the transcript makes it the current surface, and a synthetic `wheel` intent stops the chat's streaming follow before the scroller moves, so J/K is not pulled back to the tail. Clicking back into the file preview switches the surface again.
+- Take over `↑` / `↓` only when no focused control owns them, so a focused file-tree row, menu, dialog or input keeps its own arrow behavior.
+- Skip typing surfaces entirely: inputs, editors, terminals, menus and dialogs keep `J` / `K` for themselves, and the hint layer and conversation switcher keep their own keys while open.
+- Register `J` / `K` in the read-only Keyboard Shortcuts group.
+
 ## 0.0.3
 
 - Number only the first nine sidebar conversations: a visible number now always means a working chord, and rows past nine keep the host's 16px seat empty instead of showing an unreachable index.
