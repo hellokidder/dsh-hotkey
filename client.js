@@ -925,7 +925,9 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ['slots', 'locale', 'shortcuts', 'sessions', 'workspaces', 'uiSession', 'uiWorkspace'],
+      // uiSession.sessionStatus is a separate injected service since DSH 0.2.2-rc.2;
+      // reading it through ctx.uiSession without this inject throws in the switcher.
+      inject: ['slots', 'locale', 'shortcuts', 'sessions', 'workspaces', 'uiSession', 'uiSession.sessionStatus', 'uiWorkspace'],
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(NS, { en, zh }), 'dsh-hotkey: dictionaries')
         const t = ctx.locale.bind(NS)

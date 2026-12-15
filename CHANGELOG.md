@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.5
+
+- Fix the `Control+J` switcher on newer DSH (0.3.0-rc.2): the panel read `ctx.uiSession.sessionStatus` without declaring the `uiSession.sessionStatus` inject, so its `shell.overlay` slot crashed (`cannot get property "uiSession.sessionStatus" without inject`) and the conversation list never rendered. Add the missing Cordis inject and list `@deepseek-ai/dsh-client-ui-session-status` in the client dependencies.
+
 ## 0.0.4
 
 - Sort the `Control+J` switcher by recency: rows now follow each Session's `updatedAt` (the time the sidebar prints after the title — the last user prompt, or creation), newest first, instead of the sidebar's Workspace grouping and pinning.
