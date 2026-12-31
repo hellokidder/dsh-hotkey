@@ -653,13 +653,20 @@ window.__ModuleLoader__.load({
       return nav.querySelectorAll('button[data-index]').length >= 2
     }
 
-    /** The visible composer editor, preferring the largest rendered one. */
-    function findComposer() {
-      if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return null
-      const nodes = document.querySelectorAll('[data-composer-input], [data-lexical-editor="true"][contenteditable]:not([contenteditable="false"]), [role="textbox"][aria-multiline="true"]')
+    const COMPOSER_PRIMARY_SELECTOR = '[data-composer-input]:not([aria-readonly="true"]):not([contenteditable="false"]):not([readonly]):not([disabled]):not([aria-disabled="true"]), [data-lexical-editor="true"][contenteditable]:not([contenteditable="false"]):not([aria-readonly="true"]):not([aria-disabled="true"])'
+    const COMPOSER_FALLBACK_SELECTOR = '[role="textbox"][aria-multiline="true"]:not([aria-readonly="true"]):not([contenteditable="false"]):not([readonly]):not([disabled]):not([aria-disabled="true"])'
+
+    /** Pick the largest visible editable candidate matching a selector. */
+    function pickLargestVisible(selector) {
       let best = null
       let bestArea = 0
-      for (const node of nodes) {
+      for (const node of document.querySelectorAll(selector)) {
+        if (node.disabled === true || node.readOnly === true) continue
+        if (typeof node.getAttribute === 'function') {
+          if (node.getAttribute('aria-readonly') === 'true') continue
+          if (node.getAttribute('contenteditable') === 'false') continue
+          if (node.getAttribute('aria-disabled') === 'true') continue
+        }
         if (typeof node.getBoundingClientRect !== 'function') continue
         const rect = node.getBoundingClientRect()
         if (rect.width < 20 || rect.height < 10) continue
@@ -675,6 +682,17 @@ window.__ModuleLoader__.load({
         }
       }
       return best
+    }
+
+    /**
+     * The visible composer editor. Prefer explicit composer / Lexical hooks
+     * before falling back to a generic editable multiline textbox, skipping
+     * read-only surfaces such as CodeMirror's `.cm-content`.
+     */
+    function findComposer() {
+      if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return null
+      return pickLargestVisible(COMPOSER_PRIMARY_SELECTOR)
+        ?? pickLargestVisible(COMPOSER_FALLBACK_SELECTOR)
     }
 
     /**
@@ -762,8 +780,12 @@ window.__ModuleLoader__.load({
     const LOCAL_INPUT_SELECTOR = 'input, textarea, select, [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"], .xterm, [role="menu"], [role="listbox"], [role="dialog"], [role="alertdialog"], dialog[open]'
     // The scrollers DSH marks on its own pages. Checking these first keeps a
     // long highlighted file from costing a tree walk on every keypress.
+    // DSH 0.4+ renders code previews with CodeMirror (`[data-code-viewer] .cm-scroller`)
+    // inside a non-scrolling `[data-textpreview-body]`; keep the legacy selector
+    // for older DSH releases.
     const PREFERRED_SCROLLPORTS = [
       '[data-textpreview-body]',
+      '[data-code-viewer] .cm-scroller',
       '[data-code-preview] [data-code-block-content]',
       '[data-files-body]',
       '.xterm-viewport',

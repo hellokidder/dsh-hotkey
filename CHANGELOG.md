@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.0.6
+
+- Keep `J` / `K` scrolling inside code previews on DSH 0.4+: those panes now render the file with CodeMirror (`[data-code-viewer] .cm-scroller`) inside a `[data-textpreview-body]` that no longer scrolls itself, so resolve the CodeMirror scroller too. The legacy selectors stay, so older DSH releases keep working.
+- Stop `Option+Enter` from treating a read-only editor as the composer: the lookup now skips disabled and read-only surfaces (`[readonly]`, `[aria-readonly="true"]`, `[aria-disabled="true"]`, `contenteditable="false"`), which a read-only CodeMirror preview like `.cm-content` used to match. Explicit composer / Lexical hooks are tried first, and the generic multiline textbox is only a fallback.
+
 ## 0.0.5
 
 - Fix the `Control+J` switcher on newer DSH (0.3.0-rc.2): the panel read `ctx.uiSession.sessionStatus` without declaring the `uiSession.sessionStatus` inject, so its `shell.overlay` slot crashed (`cannot get property "uiSession.sessionStatus" without inject`) and the conversation list never rendered. Add the missing Cordis inject and list `@deepseek-ai/dsh-client-ui-session-status` in the client dependencies.
